@@ -52,6 +52,17 @@ Replace `webhookID` and `webhookToken` with `mattermostWebhookUrl`, install with
 and existing data snapshot remain compatible. Discord integration is removed.
 The GitHub fork keeps its original repository name.
 
+## Docker / Dokploy
+
+Use the repository's `compose.yaml` as a Docker Compose deployment. In Dokploy,
+select a Git source, branch `master`, and compose path `./compose.yaml`, then set
+`mattermostWebhookUrl`, `aocCookie`, and `leaderboardUrl` in its Environment tab.
+Deploy to build the Node.js 22 image. No domain or inbound ports are needed.
+The named `leaderboard-data` volume preserves snapshots; do not delete it during
+redeployments. The container runs as the non-root `node` user and restarts unless
+explicitly stopped. Logs are rotated. For local Docker use, configure `.env` and
+run `docker compose up -d --build`.
+
 ## Checks
 
 Run `npm test` for local HTTP webhook integration tests, formatting/configuration

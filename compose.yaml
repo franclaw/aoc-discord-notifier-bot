@@ -1,0 +1,19 @@
+services:
+  notifier:
+    build: .
+    restart: unless-stopped
+    init: true
+    environment:
+      mattermostWebhookUrl: ${mattermostWebhookUrl:?Set the Mattermost incoming webhook URL}
+      aocCookie: ${aocCookie:?Set the AoC session cookie}
+      leaderboardUrl: ${leaderboardUrl:?Set the AoC private leaderboard URL}
+    volumes:
+      - leaderboard-data:/app/data
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+
+volumes:
+  leaderboard-data:
