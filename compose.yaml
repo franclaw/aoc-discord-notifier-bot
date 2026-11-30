@@ -4,6 +4,7 @@ services:
     restart: unless-stopped
     init: true
     environment:
+      TZ: ${TZ:-Europe/Brussels}
       mattermostWebhookUrl: ${mattermostWebhookUrl:?Set the Mattermost incoming webhook URL}
       aocCookie: ${aocCookie:?Set the AoC session cookie}
       leaderboardUrl: ${leaderboardUrl:?Set the AoC private leaderboard URL}
