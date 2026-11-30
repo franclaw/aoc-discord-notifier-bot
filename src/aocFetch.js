@@ -1,62 +1,57 @@
-const { readFileSync, writeFileSync } = require('fs');
-const fetch = require('node-fetch');
-const { getDummyBoard } = require("./test/dummyBoard");
-const {
-    KEEP_ALL_LEADERBOARDS,
-    DUMMY_BOARD,
-    DONT_USE_PERMANENT_STORAGE
-} = require("./configHelper");
-const { config } = require('./configHelper');
-
+const { readFileSync, writeFileSync, mkdirSync, renameSync } = require('fs');
+const { getDummyBoard } = require('./test/dummyBoard');
+const { config, KEEP_ALL_LEADERBOARDS, DUMMY_BOARD, DONT_USE_PERMANENT_STORAGE } = require('./configHelper');
 const boardUrl = config.leaderboardUrl;
-const jsonBoardUrl = boardUrl + '.json';
-
 let lastLeaderBoard = '{}';
 
 function getLastLeaderBoard() {
+    if (DONT_USE_PERMANENT_STORAGE || DUMMY_BOARD) return lastLeaderBoard;
     try {
-        if (DONT_USE_PERMANENT_STORAGE || DUMMY_BOARD) {
-            return lastLeaderBoard;
-        } else {
-            return readFileSync('./data/aocleaderboard.json', { encoding: 'utf8' })
-        }
-    } catch {
-        return '{}';
+        return readFileSync('./data/aocleaderboard.json', 'utf8');
+    } catch (error) {
+        if (error.code === 'ENOENT') return '{}';
+        throw error;
     }
-}
-
-async function fetchLeaderBoard() {
-    console.log(`Requesting leaderboard from [${ boardUrl }]`)
-    const requestInit = {
-        headers: {
-            'Cookie': config.aocCookie
-        }
-    };
-
-    const response = await fetch(jsonBoardUrl, requestInit);
-    const responseText = await (response).text();
-    return responseText;
 }
 
 async function getNewLeaderBoard() {
-    const newLeaderBoardJson = DUMMY_BOARD ? getDummyBoard() : await fetchLeaderBoard();
-    if (newLeaderBoardJson.startsWith('{') && JSON.parse(newLeaderBoardJson).members) {
-        if (DONT_USE_PERMANENT_STORAGE || DUMMY_BOARD) {
-            lastLeaderBoard = newLeaderBoardJson;
-        } else {
-            if (KEEP_ALL_LEADERBOARDS) {
-                writeFileSync(`./data/old/aocleaderboard-${ Date.now() }.json`, getLastLeaderBoard());
-            }
-            writeFileSync('./data/aocleaderboard.json', newLeaderBoardJson);
-        }
+    let text;
+    if (DUMMY_BOARD) {
+        text = getDummyBoard();
     } else {
-        throw Error('Bad leaderboard response:' + newLeaderBoardJson);
+        console.log(`Requesting leaderboard from [${boardUrl}]`);
+        let response;
+        try {
+            response = await fetch(boardUrl + '.json', {
+                headers: { Cookie: config.aocCookie },
+                signal: AbortSignal.timeout(30000),
+                redirect: 'error'
+            });
+        } catch {
+            throw new Error('AoC leaderboard request failed or timed out.');
+        }
+        if (!response.ok) throw new Error(`AoC leaderboard request failed (HTTP ${response.status}). Check your session cookie.`);
+        text = await response.text();
     }
-    return newLeaderBoardJson;
+    let board;
+    try { board = JSON.parse(text); } catch {}
+    if (!board || !board.members || typeof board.members !== 'object' || Array.isArray(board.members)) {
+        throw new Error('AoC returned an invalid leaderboard. Check your session cookie and leaderboard URL.');
+    }
+    return text;
 }
 
-module.exports = {
-    boardUrl,
-    getLastLeaderBoard,
-    getNewLeaderBoard,
+function saveLeaderBoard(text) {
+    if (DONT_USE_PERMANENT_STORAGE || DUMMY_BOARD) {
+        lastLeaderBoard = text;
+        return;
+    }
+    if (KEEP_ALL_LEADERBOARDS) {
+        mkdirSync('./data/old', { recursive: true });
+        writeFileSync(`./data/old/aocleaderboard-${Date.now()}.json`, getLastLeaderBoard());
+    }
+    mkdirSync('./data', { recursive: true });
+    writeFileSync('./data/aocleaderboard.json.tmp', text);
+    renameSync('./data/aocleaderboard.json.tmp', './data/aocleaderboard.json');
 }
+module.exports = { boardUrl, getLastLeaderBoard, getNewLeaderBoard, saveLeaderBoard };

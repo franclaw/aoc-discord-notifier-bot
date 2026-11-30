@@ -1,42 +1,64 @@
-# :star2:Private Leaderboard Discord Bot for Advent of Code :star2:
+# Advent of Code Mattermost Notifier
 
-This is a simple Discord bot written in JavaScript for Node.js that posts to a Discord channel when the stars or the
-score on a private leaderboard have changed. The [bot](src/bot.js) will call
-on [boardProcessor.js](src/boardProcessor.js) to go through the [fetched](src/aocFetch.js)
-leaderboard json files and make a message about changed points, positions, stars and star gain times since the last
-fetch of the leaderboard json file. That message - together with a link to the leaderboard page and a short summary - is
-then posted to the discord channel by [discordNotifier.js](src/discordNotifier.js).
+A Node.js bot that checks an Advent of Code private leaderboard every 15 minutes
+and posts changed scores, rankings, stars, and completion times to Mattermost.
+Uses a Mattermost **incoming webhook**; no bot account, API token, or WebSocket
+connection is required. Forked from Francis Duvivier's Discord notifier.
 
-No fancy integrations, just using Discord client for posting the messages.
+## Setup
 
-# Prerequisites
+Requires **Node.js 22 or newer** and npm.
 
-- Node v10+
-- Tested on Windows 10(node v14), [repl.it](https://repl.it/@francisduvivier/aoc-jslb)(node v12), and Rasperry Pi OS (
-  Raspberry Pi Zero, node v10)
+1. In Mattermost, open **Integrations → Incoming Webhooks → Add Incoming Webhook**.
+   Select the destination channel, name it `AoC Leaderboard Monitor`, and copy
+   the generated URL. If this option is unavailable, ask your Mattermost admin
+   to enable incoming webhooks. The webhook controls the destination and identity.
+2. Install dependencies with `npm ci`.
+3. Copy `.env.example` to `.env` and fill in:
+   - `mattermostWebhookUrl`: the full URL, such as `https://chat.example.com/hooks/…`.
+   - `aocCookie`: `session=…`, using your Advent of Code browser session cookie.
+   - `leaderboardUrl`: your private leaderboard page URL, such as
+     `https://adventofcode.com/2026/leaderboard/private/view/123456` (no `.json`).
+4. Run `npm start` from the repository directory. Stop with Ctrl+C.
 
-# How to use
+Environment variables override `config.json` (the same camelCase keys).
+Keep secrets in the ignored `.env` file or your deployment's environment, not in
+committed configuration. For deployment, use a process manager such as systemd.
 
-- run `npm install`
-- Fill in the `config.json` file with discord bot info and aoc leaderboard info, or put the variables in the environment
-  or in a `.env` file.
-- Optionally tweak the flags at the top of [boardProcessor.js](src/boardProcessor.js) to your preferences
-- Run `npm run start`
-- Kill the process if you wanna stop the bot
+## Behavior and storage
 
-# Try it out in your Browser now!
+- Checks immediately on startup, then 15 minutes after each completed check,
+  respecting AoC's minimum leaderboard polling interval.
+- First run posts the current leaderboard (up to 40 changed members).
+- Later runs only post changes, with a short summary, a fixed-width table,
+  and a link to the full leaderboard. Oversized posts are truncated.
+- Saves the last successfully notified snapshot in `data/aocleaderboard.json`.
+  Preserve `data/` across restarts or container deployments to avoid reposting.
+- A failed fetch or webhook post is logged and retried at the next check;
+  a failed post does not advance the snapshot. An ambiguous timeout can cause
+  a duplicate on retry (delivery is at-least-once, not exactly-once).
+- `DONT_USE_PERMANENT_STORAGE=true` keeps snapshots in memory only.
+- `KEEP_ALL_LEADERBOARDS=true` also archives previous snapshots in `data/old/`.
+- `DUMMY_BOARD=true` uses alternating example boards every 10 seconds, without
+  contacting AoC or writing snapshots. **It still posts to the configured webhook**;
+  use a test channel. An AoC cookie is not required in dummy mode.
 
-I uploaded this project to [repl.it](https://repl.it/) and verified it is working fine there from the browser. You can
-run it directly by going here: [https://repl.it/@francisduvivier/aoc-discord-notifier-bot](https://repl.it/@francisduvivier/aoc-discord-notifier-bot).
-You need to fork it there and create a .env file in order to pass the config data (required environment variable names
-and values are exactly the same as the [config.json](./config.json) file). You should know though that saving leaderboard
-files to disk is disabled on [repl.it](https://repl.it/) by default. So every time the program is restarted, the whole
-leaderboard will be seen as new in the first check.
+Display preferences are at the top of `src/boardProcessor.js`.
 
-### Miscellaneous
+## Migrating from the Discord version
 
-You can also update the [.replit](./replit) file to delete the files on every boot. To do that, add `onBoot="rm -f data/*.json"` in the [.replit](./replit) file.
+Replace `webhookID` and `webhookToken` with `mattermostWebhookUrl`, install with
+`npm ci`, and use Node.js 22+. The AoC cookie, leaderboard URL, display settings,
+and existing data snapshot remain compatible. Discord integration is removed.
+The GitHub fork keeps its original repository name.
 
-# License
+## Checks
 
-MIT License, You can do whatever with this code, but don't sue me.
+Run `npm test` for local HTTP webhook integration tests, formatting/configuration
+checks, leaderboard change detection, and retry/checkpoint behavior. Tests do not
+contact Mattermost or Advent of Code. A real-channel smoke test requires your
+Mattermost webhook and AoC credentials.
+
+## License
+
+MIT, as in the original project.
